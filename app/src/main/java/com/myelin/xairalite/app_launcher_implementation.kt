@@ -1,15 +1,10 @@
-package com.example.carassistant// Add this to your MainActivity.kt
+package com.myelin.xairalite// Add this to your MainActivity.kt
 
-import android.content.ComponentName
-import android.content.ContentValues.TAG
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
-import android.widget.Toast
 
 class AppLauncher(private val context: Context) {
     

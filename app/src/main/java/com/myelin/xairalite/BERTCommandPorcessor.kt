@@ -1,11 +1,9 @@
-package com.example.carassistant
+package com.myelin.xairalite
 
-import android.content.ContentValues.TAG
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.simulateHotReload
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject

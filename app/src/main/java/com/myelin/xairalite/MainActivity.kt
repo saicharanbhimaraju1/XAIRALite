@@ -1,4 +1,4 @@
-package com.example.carassistant
+package com.myelin.xairalite
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -19,8 +19,9 @@ import java.util.*
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
-import com.example.carassistant.presentation.MainScreenUiState
-import com.example.carassistant.presentation.RecordingState
+import com.myelin.xairalite.presentation.MainScreenUiState
+import com.myelin.xairalite.presentation.RecordingState
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

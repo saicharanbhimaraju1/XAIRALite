@@ -1,4 +1,4 @@
-package com.example.carassistant.presentation
+package com.myelin.xairalite.presentation
 
 
 sealed class RecordingState {

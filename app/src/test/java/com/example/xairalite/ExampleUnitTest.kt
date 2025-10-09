@@ -1,4 +1,4 @@
-package com.example.carassistant
+package com.example.xairalite
 
 import org.junit.Test
 

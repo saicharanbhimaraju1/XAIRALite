@@ -1,4 +1,4 @@
-package com.example.carassistant.ui.theme
+package com.example.xairalite.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

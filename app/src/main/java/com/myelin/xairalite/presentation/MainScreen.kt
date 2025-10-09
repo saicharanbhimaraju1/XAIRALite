@@ -1,4 +1,4 @@
-package com.example.carassistant
+package com.myelin.xairalite
 
 import android.os.Build
 import androidx.compose.foundation.Image
@@ -20,8 +20,9 @@ import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import com.example.carassistant.presentation.MainScreenUiState
-import com.example.carassistant.presentation.RecordingState
+import com.example.carassistant.R
+import com.myelin.xairalite.presentation.MainScreenUiState
+import com.myelin.xairalite.presentation.RecordingState
 
 @OptIn(ExperimentalStdlibApi::class)
 @Composable

@@ -37,7 +37,7 @@
             android:name="libcdsprpc.so"
             android:required="true" />
         <activity
-            android:name=".MainActivity"
+            android:name="com.myelin.xairalite.MainActivity"
             android:exported="true"
             android:theme="@style/Theme.Carassistant"
             android:screenOrientation="landscape">
