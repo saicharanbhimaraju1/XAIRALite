@@ -71,7 +71,13 @@ class SpotifyRemoteManager(
             AuthorizationResponse.Type.TOKEN -> {
                 accessToken = response.accessToken
                 Log.d(TAG, "Access Token obtained: ${accessToken?.take(10)}...")
-                onError?.let { connect(accessToken!!, onConnected, it) }
+
+                accessToken?.let {
+                    connect(it, onConnected, onError ?: {})
+                } ?: run {
+                    Log.e(TAG, "Access token is null — possible redirect URI mismatch")
+                    onError?.invoke(Exception("Access token is null"))
+                }
             }
             AuthorizationResponse.Type.ERROR -> {
                 Log.e(TAG, "Auth Error: ${response.error}")

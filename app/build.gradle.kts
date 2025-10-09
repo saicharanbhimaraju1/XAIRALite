@@ -51,6 +51,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             pickFirsts += setOf(
@@ -70,6 +73,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation(libs.volley)
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
@@ -80,14 +84,14 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
 // TensorFlow Lite
-//    implementation ("org.tensorflow:tensorflow-lite:2.15.0")
-//    implementation ("org.tensorflow:tensorflow-lite-support:0.4.4")
-//    implementation ("org.tensorflow:tensorflow-lite-gpu:2.15.0") // GPU delegate
-    implementation("org.tensorflow:tensorflow-lite:+")
-    implementation("org.tensorflow:tensorflow-lite-gpu:+")
-    implementation("org.tensorflow:tensorflow-lite-gpu-api:+")
-    implementation("org.tensorflow:tensorflow-lite-gpu-delegate-plugin:+")
-    implementation("org.tensorflow:tensorflow-lite-support:+")
+    implementation ("org.tensorflow:tensorflow-lite:2.15.0")
+    implementation ("org.tensorflow:tensorflow-lite-support:0.4.4")
+    implementation ("org.tensorflow:tensorflow-lite-gpu:2.15.0") // GPU delegate
+//    implementation("org.tensorflow:tensorflow-lite:+")
+//    implementation("org.tensorflow:tensorflow-lite-gpu:+")
+//    implementation("org.tensorflow:tensorflow-lite-gpu-api:+")
+//    implementation("org.tensorflow:tensorflow-lite-gpu-delegate-plugin:+")
+//    implementation("org.tensorflow:tensorflow-lite-support:+")
 
 
 
@@ -97,5 +101,16 @@ dependencies {
     implementation ("com.google.code.gson:gson:2.10.1")
 
     implementation("com.squareup.okhttp3:okhttp:4.11.0")
+
+    // QNN
+    implementation ("com.qualcomm.qti:qnn-runtime:2.26.0")
+    implementation ("com.qualcomm.qti:qnn-tflite-delegate:2.26.0")
+
+
+    implementation ("androidx.browser:browser:1.8.0")
+
+    implementation ("io.coil-kt:coil-compose:2.4.0")
+    implementation("io.coil-kt:coil-gif:2.4.0")
+
 
 }

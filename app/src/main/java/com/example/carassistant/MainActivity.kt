@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -12,28 +13,18 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import java.util.*
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
+import com.example.carassistant.presentation.MainScreenUiState
+import com.example.carassistant.presentation.RecordingState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
 
 class MainActivity : ComponentActivity() {
     private lateinit var ttsManager: TTSManager
@@ -43,10 +34,16 @@ class MainActivity : ComponentActivity() {
     private lateinit var appLauncher: AppLauncher
 
     private var isListening = false
+    private var isProcessing = false
+    private var isSpeaking = false
+
+
     private var isSpotifyConnected = false
 
     private val CLIENT_ID = "c39b6cde9f76448cb030b8d9991cc415"
     private val REDIRECT_URI = "com.example.carassistant://callback"
+
+    private var uiState by mutableStateOf(MainScreenUiState())
 
     companion object {
         private const val TAG = "MainActivity"
@@ -60,6 +57,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appLauncher = AppLauncher(this)
@@ -73,24 +71,57 @@ class MainActivity : ComponentActivity() {
         initializeComponents()
 
         // Set up UI
+//        setContent {
+//            BERTCarVoiceApp { onCommandMapped ->
+//                startListening { recognizedText ->
+////                    if(recognizedText.isNotEmpty()){
+//
+//                        isProcessing = true
+//                        processVoiceCommandWithBERT(recognizedText, onCommandMapped)
+//
+//
+////                    }
+////                    else{
+////                        Log.d("No speech","No speech")
+////                    }
+//
+//                }
+//            }
+//        }
+        // Set up UI
         setContent {
-            BERTCarVoiceApp { onCommandMapped ->
-                startListening { recognizedText ->
-//                    if(recognizedText.isNotEmpty()){
-                        processVoiceCommandWithBERT(recognizedText, onCommandMapped)
-//                    }
-//                    else{
-//                        Log.d("No speech","No speech")
-//                    }
-                    isListening = false
+            MainScreen(
+                uiState = uiState,
+                onStartListening = { callback ->
+                    startListening { recognizedText ->
+                        processVoiceCommandWithBERT(recognizedText) { result ->
+                            // update uiState if needed
+                        }
+                    }
                 }
-            }
+            )
         }
+
 
         // Initialize services
         initializeBERT()
         initializeTTS()
         initializeSpotify()
+    }
+    private fun updateUiState(
+        recordingState: RecordingState = uiState.recordingState,
+        currentGif: String = uiState.currentGif,
+        buttonText: String = uiState.buttonText,
+        isLoading: Boolean = uiState.isLoading,
+        errorMessage: String? = null
+    ) {
+            uiState = uiState.copy(
+            recordingState = recordingState,
+            currentGif = currentGif,
+            buttonText = buttonText,
+            isLoading = isLoading,
+            errorMessage = errorMessage
+        )
     }
 
     private fun initializeComponents() {
@@ -156,7 +187,10 @@ class MainActivity : ComponentActivity() {
         spotifyManager.handleActivityResult(requestCode, resultCode, intent)
     }
 
+
     private fun startListening(onResult: (String) -> Unit) {
+
+
         if (isListening) return
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -168,6 +202,13 @@ class MainActivity : ComponentActivity() {
         speechRecognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 isListening = true
+                updateUiState(
+                    recordingState = RecordingState.Recording,
+                    currentGif = "listening",
+//            buttonText = "Stop Listening"
+                    buttonText = "Listening"
+
+                )
                 Log.d(TAG, "Ready for speech")
             }
 
@@ -217,46 +258,82 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("SuspiciousIndentation")
-    private fun processVoiceCommandWithBERT(recognizedText: String, onCommandMapped: (BERTVoiceCommand) -> Unit) {
-
+    private fun processVoiceCommandWithBERT(
+        recognizedText: String,
+        onCommandMapped: (BERTVoiceCommand) -> Unit
+    ) {
         lifecycleScope.launch {
             try {
+                updateUiState(
+                    recordingState = RecordingState.Processing,
+                    currentGif = "thinking",
+                    buttonText = "Fetching..."
+                )
+                // Process command in background
+                val command = withContext(Dispatchers.Default) {
+                    bertProcessor.processCommand(recognizedText)
+                }
 
-                    val command = withContext(Dispatchers.Default) {
-                        bertProcessor.processCommand(recognizedText)
+                isProcessing = false
+                isSpeaking = true
+
+                // Update UI to show speaking state
+                updateUiState(
+                    recordingState = RecordingState.Playing,
+                    currentGif = "speaking",
+//                    buttonText = "Stop Speaking"
+                    buttonText = "Speaking"
+
+                )
+
+                // Handle the command (play music, open app, etc.)
+                onCommandMapped(command)
+                handleCommand(command)
+
+                // Generate response
+                val response = if (recognizedText.isNotEmpty()) {
+                    TTSHelper.createCarResponse(command.intent, command.entities)
+                } else {
+                    "No speech input"
+                }
+
+                // Speak response with callback when done
+                ttsManager.speakWithEmotion(
+                    text = response,
+                    emotion = SpeechEmotion.CALM,
+                    onComplete = {
+                        // Reset UI after speaking finishes
+                        updateUiState(
+                            recordingState = RecordingState.Idle,
+                            currentGif = "hi",
+                            buttonText = "Start Listening"
+                        )
+                        isSpeaking = false
                     }
+                )
 
-                    // Handle the command on main thread
-                    withContext(Dispatchers.Main) {
-                        onCommandMapped(command)
-
-                        // Handle different intents
-                        handleCommand(command)
-
-                        var response = ""
-                        // Generate and speak response
-                        if(recognizedText.isNotEmpty()){
-                            response = TTSHelper.createCarResponse(command.intent, command.entities)
-                        }
-                        else{
-                            response = "No speech input"
-                        }
-                        ttsManager.speakWithEmotion(response, SpeechEmotion.CALM)
-
-                        Log.d(TAG, "Command processed: ${command.intent} (Fallback: ${command.usedFallback})")
-                    }
-
-
+                Log.d(TAG, "Command processed: ${command.intent} (Fallback: ${command.usedFallback})")
 
             } catch (e: Exception) {
                 Log.e("BERT", "Command processing failed", e)
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity,
-                        "Failed to process command", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Failed to process command",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
+                // Ensure UI is reset if something goes wrong
+                updateUiState(
+                    recordingState = RecordingState.Idle,
+                    currentGif = "hi",
+                    buttonText = "Start Listening"
+                )
+                isSpeaking = false
             }
         }
     }
+
 
     private fun handleCommand(command: BERTVoiceCommand) {
         when (command.intent) {
@@ -421,205 +498,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// Enhanced UI Components
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun BERTCarVoiceApp(onStartListening: ((BERTVoiceCommand) -> Unit) -> Unit) {
-    var voiceCommands by remember { mutableStateOf<List<BERTVoiceCommand>>(emptyList()) }
-    var isListening by remember { mutableStateOf(false) }
-    var processingTime by remember { mutableStateOf(0L) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Header
-        Text(
-            text = "🤖 BERT Car Voice Control",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 8.dp)
-        )
 
-        Text(
-            text = "AI-Powered Natural Language Understanding",
-            fontSize = 14.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 24.dp)
-        )
 
-        // Processing time indicator
-        if (processingTime > 0) {
-            Text(
-                text = "⚡ Processed in ${processingTime}ms",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
-        }
 
-        // Microphone Button
-        Button(
-            onClick = {
-                isListening = true
-                val startTime = System.currentTimeMillis()
-                onStartListening { command ->
-
-                        voiceCommands = voiceCommands + command
-                        processingTime = System.currentTimeMillis() - startTime
-                        isListening = false
-
-                }
-
-            },
-            modifier = Modifier
-                .size(100.dp)
-                .clip(CircleShape),
-            enabled = !isListening,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (isListening) Color.Red else MaterialTheme.colorScheme.primary
-            )
-        ) {
-            Text(
-                text = if (isListening) "🎤" else "🗣️",
-                fontSize = 32.sp
-            )
-        }
-
-        Text(
-            text = if (isListening) "Listening..." else "Tap to speak naturally",
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-        )
-
-        // Enhanced Sample Commands
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "🧠 Try these natural commands:",
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-                Text("🎵 \"Play some music\"")
-                Text("⏸️ \"Pause the music\"")
-                Text("⏭️ \"Next song please\"")
-                Text("⏮️ \"Go back to previous song\"")
-                Text("💨 \"I'm feeling warm\"")
-                Text("🌡️ \"It's getting cold in here\"")
-                Text("🗺️ \"I'm lost, open navigation\"")
-                Text("🪟 \"It's stuffy, open windows\"")
-            }
-        }
-
-        // Command History with Enhanced Display
-        if (voiceCommands.isNotEmpty()) {
-            Text(
-                text = "Command History:",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-
-            LazyColumn {
-                items(voiceCommands.reversed()) { command ->
-                    BERTCommandCard(command = command)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun BERTCommandCard(command: BERTVoiceCommand) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            // Original text with AI indicator
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "\"${command.originalText}\"",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
-                )
-
-                // Processing method indicator
-                Text(
-                    text = if (command.usedFallback) "🔄" else "🤖",
-                    fontSize = 16.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Intent with confidence
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Intent: ${command.intent.name}",
-                    fontSize = 14.sp
-                )
-
-                // Enhanced confidence indicator
-                Box(
-                    modifier = Modifier
-                        .background(
-                            color = when {
-                                command.confidence > 0.8f -> Color(0xFF4CAF50) // Green
-                                command.confidence > 0.6f -> Color(0xFFFFC107) // Amber
-                                command.confidence > 0.4f -> Color(0xFFFF9800) // Orange
-                                else -> Color(0xFFF44336) // Red
-                            },
-                            shape = RoundedCornerShape(4.dp)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${(command.confidence * 100).toInt()}%",
-                        fontSize = 12.sp,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // Entities
-            if (command.entities.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                command.entities.forEach { (key, value) ->
-                    Text(
-                        text = "📋 $key: $value",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Processing method indicator
-            if (command.usedFallback) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "⚠️ Used fallback processing",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-    }
-}

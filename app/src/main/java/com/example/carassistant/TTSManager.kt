@@ -31,6 +31,8 @@ class TTSManager(
     private var onSpeechStart: (() -> Unit)? = null
     private var onSpeechComplete: (() -> Unit)? = null
     private var onSpeechError: ((String?) -> Unit)? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
 
     companion object {
         private const val TAG = "TTSManager"
@@ -313,41 +315,48 @@ class TTSManager(
     /**
      * Speak with emotional tone (simplified version)
      */
-    fun speakWithEmotion(text: String, emotion: SpeechEmotion) {
+    fun speakWithEmotion(
+        text: String,
+        emotion: SpeechEmotion,
+        onComplete: (() -> Unit)? = null
+    ) {
         val originalRate = speechRate
         val originalPitch = pitch
 
         when (emotion) {
-            SpeechEmotion.EXCITED -> {
-                setSpeechRate(1.2f)
-                setPitch(1.3f)
-            }
-            SpeechEmotion.CALM -> {
-                setSpeechRate(0.8f)
-                setPitch(0.9f)
-            }
-            SpeechEmotion.URGENT -> {
-                setSpeechRate(1.3f)
-                setPitch(1.1f)
-            }
-            SpeechEmotion.FRIENDLY -> {
-                setSpeechRate(0.9f)
-                setPitch(1.1f)
-            }
-            SpeechEmotion.NEUTRAL -> {
-                // Keep current settings
-            }
+            SpeechEmotion.EXCITED -> { setSpeechRate(1.2f); setPitch(1.3f) }
+            SpeechEmotion.CALM -> { setSpeechRate(0.8f); setPitch(0.9f) }
+            SpeechEmotion.URGENT -> { setSpeechRate(1.3f); setPitch(1.1f) }
+            SpeechEmotion.FRIENDLY -> { setSpeechRate(0.9f); setPitch(1.1f) }
+            SpeechEmotion.NEUTRAL -> {}
         }
 
-        speak(text, TextToSpeech.QUEUE_FLUSH, SpeechPriority.HIGH)
+        val utteranceId = UUID.randomUUID().toString()
 
-        // Restore original settings after a delay (simplified approach)
-        // In production, you might want to queue this properly
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            setSpeechRate(originalRate)
-            setPitch(originalPitch)
-        }, 3000)
+        textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+
+            override fun onDone(utteranceId: String?) {
+                // Restore original pitch/rate
+                setSpeechRate(originalRate)
+                setPitch(originalPitch)
+
+                // Post UI update on main thread
+                onComplete?.let { handler.post { it() } }
+            }
+
+            override fun onError(utteranceId: String?) {
+                setSpeechRate(originalRate)
+                setPitch(originalPitch)
+                onComplete?.let { handler.post { it() } }
+            }
+        })
+
+        textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
     }
+
+
+
 
     /**
      * Get TTS status info
