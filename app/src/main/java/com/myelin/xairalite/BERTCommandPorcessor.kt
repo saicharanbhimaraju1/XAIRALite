@@ -115,7 +115,7 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
         withContext(Dispatchers.IO) {
             try {
                 // Load the model (choose only one)
-                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model.tflite")
+                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model_.tflite")
 
                 // Default: CPU options
                 var tfliteOptions = Interpreter.Options()

@@ -2,6 +2,8 @@ package com.myelin.xairalite
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.SearchManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -14,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.util.*
 import android.util.Log
@@ -21,11 +24,9 @@ import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
 import com.myelin.xairalite.presentation.MainScreenUiState
 import com.myelin.xairalite.presentation.RecordingState
-
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
 
 class MainActivity : ComponentActivity() {
     private lateinit var ttsManager: TTSManager
@@ -33,6 +34,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var bertProcessor: BERTCommandProcessor
     private lateinit var spotifyManager: SpotifyRemoteManager
     private lateinit var appLauncher: AppLauncher
+    private lateinit var voiceNotesManager: VoiceNotesManager
+
 
     private var isListening = false
     private var isProcessing = false
@@ -107,7 +110,9 @@ class MainActivity : ComponentActivity() {
         // Initialize services
         initializeBERT()
         initializeTTS()
+        voiceNotesManager = VoiceNotesManager(this)
         initializeSpotify()
+
     }
     private fun updateUiState(
         recordingState: RecordingState = uiState.recordingState,
@@ -116,7 +121,7 @@ class MainActivity : ComponentActivity() {
         isLoading: Boolean = uiState.isLoading,
         errorMessage: String? = null
     ) {
-            uiState = uiState.copy(
+        uiState = uiState.copy(
             recordingState = recordingState,
             currentGif = currentGif,
             buttonText = buttonText,
@@ -190,8 +195,6 @@ class MainActivity : ComponentActivity() {
 
 
     private fun startListening(onResult: (String) -> Unit) {
-
-
         if (isListening) return
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -206,9 +209,7 @@ class MainActivity : ComponentActivity() {
                 updateUiState(
                     recordingState = RecordingState.Recording,
                     currentGif = "listening",
-//            buttonText = "Stop Listening"
                     buttonText = "Listening"
-
                 )
                 Log.d(TAG, "Ready for speech")
             }
@@ -216,9 +217,32 @@ class MainActivity : ComponentActivity() {
             override fun onResults(results: Bundle?) {
                 isListening = false
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                matches?.firstOrNull()?.let {
-                    Log.d(TAG, "Speech recognized: $it")
-                    onResult(it)
+                matches?.firstOrNull()?.let { recognizedText ->
+                    Log.d(TAG, "Speech recognized: $recognizedText")
+
+                    // Check if user said a voice note command
+                    val note = voiceNotesManager.extractNoteFromSentence(recognizedText)
+                    if (note != null) {
+                        // Save note and provide TTS feedback
+                        voiceNotesManager.saveNoteToFile(note)
+                        Toast.makeText(this@MainActivity, "Note saved: $note", Toast.LENGTH_SHORT).show()
+                        ttsManager.speakWithEmotion(
+                            text = "Got it, I've saved your note.",
+                            emotion = SpeechEmotion.CALM,
+                            onComplete = {
+                                // Reset UI after speaking finishes
+                                updateUiState(
+                                    recordingState = RecordingState.Idle,
+                                    currentGif = "hi",
+                                    buttonText = "Start Listening"
+                                )
+                                isSpeaking = false
+                            }
+                        )
+                    } else {
+                        // Not a note → process normally with BERT
+                        onResult(recognizedText)
+                    }
                 }
             }
 
@@ -240,7 +264,6 @@ class MainActivity : ComponentActivity() {
                 Toast.makeText(this@MainActivity, "Speech recognition error: $errorMessage",
                     Toast.LENGTH_SHORT).show()
                 onResult("")
-
             }
 
             override fun onBeginningOfSpeech() {
@@ -282,9 +305,7 @@ class MainActivity : ComponentActivity() {
                 updateUiState(
                     recordingState = RecordingState.Playing,
                     currentGif = "speaking",
-//                    buttonText = "Stop Speaking"
                     buttonText = "Speaking"
-
                 )
 
                 // Handle the command (play music, open app, etc.)
@@ -335,7 +356,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-
     private fun handleCommand(command: BERTVoiceCommand) {
         when (command.intent) {
             CarIntent.PLAY_MUSIC -> handlePlayMusic(command)
@@ -359,7 +379,6 @@ class MainActivity : ComponentActivity() {
         val artistName = command.entities["artist_name"]
 
         if (songName != null) {
-            // User specified a song name
             lifecycleScope.launch {
                 spotifyManager.playTrackByName(
                     songName = songName,
@@ -446,8 +465,6 @@ class MainActivity : ComponentActivity() {
         }
 
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-//        ttsManager.speakCarResponse(message)
-
         Log.d(TAG, "App launch result: $message")
     }
 
@@ -457,7 +474,6 @@ class MainActivity : ComponentActivity() {
 
         Log.d(TAG, "Handling climate control: action=$action, temperature=$temperature")
 
-        // Here you would implement actual climate control logic
         val message = when (action) {
             "increase" -> "Increasing temperature"
             "decrease" -> "Decreasing temperature"
@@ -475,7 +491,6 @@ class MainActivity : ComponentActivity() {
 
         Log.d(TAG, "Handling window control: action=$action, position=$position")
 
-        // Here you would implement actual window control logic
         val message = when (action) {
             "open" -> "Opening ${position} window(s)"
             "close" -> "Closing ${position} window(s)"
