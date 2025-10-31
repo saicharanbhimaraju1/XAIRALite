@@ -2,8 +2,6 @@ package com.myelin.xairalite
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.SearchManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -16,19 +14,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.util.*
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.lifecycleScope
+
+import com.myelin.xairalite.data.api.TextRequest
+import com.myelin.xairalite.data.api.VoiceApiService
+import com.myelin.xairalite.data.utils.parseResponse
 import com.myelin.xairalite.presentation.MainScreenUiState
 import com.myelin.xairalite.presentation.RecordingState
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject
+    lateinit var voiceApiService: VoiceApiService
     private lateinit var ttsManager: TTSManager
     private lateinit var speechRecognizer: SpeechRecognizer
     private lateinit var bertProcessor: BERTCommandProcessor
@@ -48,7 +54,7 @@ class MainActivity : ComponentActivity() {
     private val REDIRECT_URI = "com.example.carassistant://callback"
 
     private var uiState by mutableStateOf(MainScreenUiState())
-
+    val sessionId = UUID.randomUUID().toString()
     companion object {
         private const val TAG = "MainActivity"
     }
@@ -199,7 +205,9 @@ class MainActivity : ComponentActivity() {
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+//            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
 
@@ -298,23 +306,29 @@ class MainActivity : ComponentActivity() {
                     bertProcessor.processCommand(recognizedText)
                 }
 
+
+
+
+
+                // Handle the command (play music, open app, etc.)
+                onCommandMapped(command)
+                handleCommand(command)
                 isProcessing = false
                 isSpeaking = true
-
                 // Update UI to show speaking state
                 updateUiState(
                     recordingState = RecordingState.Playing,
                     currentGif = "speaking",
                     buttonText = "Speaking"
                 )
-
-                // Handle the command (play music, open app, etc.)
-                onCommandMapped(command)
-                handleCommand(command)
-
+                Log.d(TAG, "response copied: ${command.response}")
                 // Generate response
                 val response = if (recognizedText.isNotEmpty()) {
-                    TTSHelper.createCarResponse(command.intent, command.entities)
+                    if (command.intent == CarIntent.UNKNOWN) {
+                        command.response
+                    } else {
+                        TTSHelper.createCarResponse(command.intent, command.entities)
+                    }
                 } else {
                     "No speech input"
                 }
@@ -356,17 +370,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleCommand(command: BERTVoiceCommand) {
-        when (command.intent) {
-            CarIntent.PLAY_MUSIC -> handlePlayMusic(command)
-            CarIntent.PAUSE_MUSIC -> handlePauseMusic(command)
-            CarIntent.NEXT_SONG -> handleNextSong(command)
-            CarIntent.PREVIOUS_SONG -> handlePreviousSong(command)
-            CarIntent.OPEN_APP -> handleOpenApp(command)
-            CarIntent.CLIMATE_CONTROL -> handleClimateControl(command)
-            CarIntent.WINDOW_CONTROL -> handleWindowControl(command)
-            CarIntent.UNKNOWN -> handleUnknownCommand(command)
+    @SuppressLint("SuspiciousIndentation")
+    private suspend fun handleCommand(command: BERTVoiceCommand) {
+        Log.d(TAG, "confidence in handle command: ${command.confidence}")
+        if (command.confidence<0.7)//
+        {
+            command.intent = CarIntent.UNKNOWN
+                handleUnknownCommand(command)
+            return
         }
+
+            when (command.intent) {
+                CarIntent.PLAY_MUSIC -> handlePlayMusic(command)
+                CarIntent.PAUSE_MUSIC -> handlePauseMusic(command)
+                CarIntent.NEXT_SONG -> handleNextSong(command)
+                CarIntent.PREVIOUS_SONG -> handlePreviousSong(command)
+                CarIntent.OPEN_APP -> handleOpenApp(command)
+                CarIntent.CLIMATE_CONTROL -> handleClimateControl(command)
+                CarIntent.WINDOW_CONTROL -> handleWindowControl(command)
+                CarIntent.UNKNOWN -> handleUnknownCommand(command)
+            }
+
+
+
     }
 
     private fun handlePlayMusic(command: BERTVoiceCommand) {
@@ -427,7 +453,7 @@ class MainActivity : ComponentActivity() {
         spotifyManager.skipPrevious()
     }
 
-    private fun handleOpenApp(command: BERTVoiceCommand) {
+    fun handleOpenApp(command: BERTVoiceCommand) {
         val appName = command.entities["app"] ?: command.entities["app_name"] ?: "unknown"
 
         Log.d(TAG, "Handling open app command for: $appName")
@@ -500,10 +526,71 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun handleUnknownCommand(command: BERTVoiceCommand) {
+    private suspend fun handleUnknownCommand(command: BERTVoiceCommand) {
         Log.d(TAG, "Handling unknown command: ${command.originalText}")
-        Toast.makeText(this, "Sorry, I didn't understand that command", Toast.LENGTH_SHORT).show()
+
+        // UI feedback
+        Toast.makeText(this, "Sending to cloud for clarification...", Toast.LENGTH_SHORT).show()
+
+//        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+
+                val request = TextRequest(
+                    text = command.originalText,
+                    sessionId = sessionId
+                )
+                val response = voiceApiService.sendText(request)
+
+                val (action, message)  = parseResponse(
+                    response = response,
+                    context = this@MainActivity,
+                    onStateUpdate = { state, text ->
+                        // Handle UI state changes (custom callback)
+                        Log.d(TAG, "State: $state, Text: $text")
+                    }
+                )
+
+                if (message != null) {
+                    Log.d(TAG, "message: $message")
+                    command.response = message
+                }
+                else{
+                    Log.d(TAG, "message is empty")
+                }
+
+//                if (response.isSuccessful) {
+//                    val body = response.body()
+//                    withContext(Dispatchers.Main) {
+//                        val message = body?.message ?: "No response from server"
+//                        Log.d(TAG, "Response: $message")
+//                        Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+//
+//                        // Optionally speak it out
+//                        ttsManager.speakCarResponse(message)
+//                    }
+//                } else {
+//                    withContext(Dispatchers.Main) {
+//                        Log.e(TAG, "Server error: ${response.code()}")
+//                        Toast.makeText(
+//                            this@MainActivity,
+//                            "Server error: ${response.code()}",
+//                            Toast.LENGTH_SHORT
+//                        ).show()
+//                    }
+//                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Log.e(TAG, "API call failed: ${e.message}")
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Network error: ${e.message}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+//        }
     }
+
 
     override fun onDestroy() {
         super.onDestroy()

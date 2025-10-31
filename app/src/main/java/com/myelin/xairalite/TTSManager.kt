@@ -25,7 +25,7 @@ class TTSManager(
     // Configuration
     private var speechRate = 0.9f
     private var pitch = 1.0f
-    private var currentLanguage = Locale.US
+    private var currentLanguage = Locale("en", "IN")
 
     // Callbacks
     private var onSpeechStart: (() -> Unit)? = null
@@ -508,6 +508,7 @@ object TTSHelper {
                     "I'm not sure what you mean. Try asking about climate, apps, windows, or music.",
                     "Sorry, I don't understand. You can ask me to control temperature, open apps, adjust windows, or play music."
                 ).random()
+
             }
         }
     }

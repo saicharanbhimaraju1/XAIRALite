@@ -16,11 +16,12 @@ import com.qualcomm.qti.QnnDelegate;
 // Updated data classes for BERT processing
 data class BERTVoiceCommand(
     val originalText: String,
-    val intent: CarIntent,
+    var intent: CarIntent,
     val confidence: Float,
     val entities: Map<String, String>,
     val processingTime: Long,
-    val usedFallback: Boolean = false
+    val usedFallback: Boolean = false,
+    var response: String
 )
 
 data class TokenizedInput(
@@ -62,7 +63,7 @@ class SimpleHFTokenizer(context: Context, tokenizerJsonFile: String = "tokenizer
     // Regex to split common English contractions like "let's" -> "let s"
     private val contractionRegex = Regex("(\\w+)'(\\w+)")
 
-    fun tokenize(text: String, maxLength: Int = 128): TokenizedInput {
+    fun tokenize(text: String, maxLength: Int = 64): TokenizedInput {
         // Lowercase and remove unwanted punctuation except apostrophes
         var processedText = text.lowercase().replace(Regex("[^a-zA-Z0-9\\s']"), " ")
 
@@ -109,14 +110,14 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
         "PREVIOUS_SONG",
         "UNKNOWN"
     )
-    private val maxSequenceLength = 128
+    private val maxSequenceLength = 64
 
     suspend fun initialize() {
         withContext(Dispatchers.IO) {
             try {
                 // Load the model (choose only one)
-                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model_.tflite")
-
+//                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model_.tflite")
+                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model_v3.tflite")
                 // Default: CPU options
                 var tfliteOptions = Interpreter.Options()
 
@@ -197,7 +198,8 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
                     confidence = predictedIntent.confidence,
                     entities = entities,
                     processingTime = processingTime,
-                    usedFallback = false
+                    usedFallback = false,
+                    response = ""
                 )
             } catch (e: Exception) {
                 Log.e("BERT", "Error processing command: $text", e)
@@ -437,7 +439,8 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
             confidence = command.confidence * 0.7f, // Lower confidence for fallback
             entities = command.parameters,
             processingTime = System.currentTimeMillis(),
-            usedFallback = true
+            usedFallback = true,
+            response = ""
         )
     }
 
