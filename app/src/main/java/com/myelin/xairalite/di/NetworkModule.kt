@@ -35,9 +35,11 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(okHttpClient: OkHttpClient): Retrofit {
         return Retrofit.Builder()
-            .baseUrl("http://65.1.85.222:5678/")
+//            .baseUrl("http://65.1.85.222:5678/") // cloud
 //            .baseUrl("https://postman-echo.com/")
-//            .baseUrl("http://192.168.2.182:5678/")
+//            .baseUrl("http://192.168.2.182:5678/") // old zotac
+            .baseUrl("http://192.168.2.133:5678/") // new zotac (running)
+
 
             .client(okHttpClient)
             .addConverterFactory(GsonConverterFactory.create())

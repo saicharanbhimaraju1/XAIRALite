@@ -224,7 +224,12 @@ class AppLauncher(private val context: Context) {
             }
             val resolvedApps = pm.queryIntentActivities(launcherIntent, 0)
 
-            val normalizedSearch = searchName.lowercase()
+            var normalizedSearch = searchName.lowercase()
+            // temp search for beat genie
+            if(normalizedSearch.contains("beat") || normalizedSearch.contains("genie"))
+            {
+                normalizedSearch = "beatgenie"
+            }
 
             for (ri in resolvedApps) {
                 val appLabel = ri.loadLabel(pm).toString().lowercase()
@@ -232,17 +237,17 @@ class AppLauncher(private val context: Context) {
                 Log.d("InstalledApps", appLabel)
 
                 if (appLabel.contains(normalizedSearch) || normalizedSearch.contains(appLabel)) {
-                    val pkg = ri.activityInfo.packageName
-                    val launchIntent = pm.getLaunchIntentForPackage(pkg)
+                val pkg = ri.activityInfo.packageName
+                val launchIntent = pm.getLaunchIntentForPackage(pkg)
 
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(launchIntent)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launchIntent)
 
                         Log.d(TAG, "Found and launched: $appLabel ($pkg)")
-                        return AppLaunchResult.Success(appLabel, pkg)
-                    }
+                    return AppLaunchResult.Success(appLabel, pkg)
                 }
+            }
             }
 
             Log.w(TAG, "No matching app found for: $searchName")

@@ -44,6 +44,7 @@ enum class CarIntent {
     PAUSE_MUSIC,
     NEXT_SONG,
     PREVIOUS_SONG,
+    REMINDER,
     UNKNOWN
 }
 
@@ -108,6 +109,7 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
         "PAUSE_MUSIC",
         "NEXT_SONG",
         "PREVIOUS_SONG",
+        "REMINDER",
         "UNKNOWN"
     )
     private val maxSequenceLength = 64
@@ -117,7 +119,7 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
             try {
                 // Load the model (choose only one)
 //                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model_.tflite")
-                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model_v3.tflite")
+                val modelBuffer = FileUtil.loadMappedFile(context, "car_intent_model_v4_fix.tflite")
                 // Default: CPU options
                 var tfliteOptions = Interpreter.Options()
 
@@ -299,6 +301,7 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
             4 -> CarIntent.PAUSE_MUSIC
             5 -> CarIntent.NEXT_SONG
             6 -> CarIntent.PREVIOUS_SONG
+            7 -> CarIntent.REMINDER
             else -> CarIntent.UNKNOWN
         }
 
@@ -413,6 +416,10 @@ class BERTCommandProcessor(private val context: ComponentActivity) {
 
             CarIntent.UNKNOWN -> {
                 // No entities for unknown commands
+            }
+
+            CarIntent.REMINDER -> {
+
             }
         }
 

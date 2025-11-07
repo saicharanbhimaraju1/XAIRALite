@@ -510,6 +510,10 @@ object TTSHelper {
                 ).random()
 
             }
+
+            CarIntent.REMINDER -> {
+                "added reminder"
+            }
         }
     }
 

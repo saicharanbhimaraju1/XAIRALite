@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import java.util.*
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.core.content.contentValuesOf
 import androidx.lifecycle.lifecycleScope
 
 import com.myelin.xairalite.data.api.TextRequest
@@ -41,6 +42,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var spotifyManager: SpotifyRemoteManager
     private lateinit var appLauncher: AppLauncher
     private lateinit var voiceNotesManager: VoiceNotesManager
+    private lateinit var calendarManager: CalendarManager
+
 
 
     private var isListening = false
@@ -59,45 +62,41 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "MainActivity"
     }
 
-    private val requestPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (!isGranted) {
-            Toast.makeText(this, "Microphone permission required", Toast.LENGTH_SHORT).show()
+    private val requestAllPermissionsLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+            val denied = permissions.filterValues { !it }.keys
+            if (denied.isEmpty()) {
+                Toast.makeText(this, "All permissions granted!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Some permissions denied: $denied", Toast.LENGTH_SHORT).show()
+            }
+        }
+    private fun checkAndRequestPermissions() {
+        val requiredPermissions = arrayOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.READ_CALENDAR,
+            Manifest.permission.WRITE_CALENDAR
+        )
+
+        val missingPermissions = requiredPermissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+
+        if (missingPermissions.isNotEmpty()) {
+            requestAllPermissionsLauncher.launch(missingPermissions.toTypedArray())
         }
     }
+
 
     @RequiresApi(Build.VERSION_CODES.P)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appLauncher = AppLauncher(this)
-        // Request microphone permission
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED) {
-            requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        checkAndRequestPermissions()
 
         // Initialize components
         initializeComponents()
 
-        // Set up UI
-//        setContent {
-//            BERTCarVoiceApp { onCommandMapped ->
-//                startListening { recognizedText ->
-////                    if(recognizedText.isNotEmpty()){
-//
-//                        isProcessing = true
-//                        processVoiceCommandWithBERT(recognizedText, onCommandMapped)
-//
-//
-////                    }
-////                    else{
-////                        Log.d("No speech","No speech")
-////                    }
-//
-//                }
-//            }
-//        }
         // Set up UI
         setContent {
             MainScreen(
@@ -117,6 +116,7 @@ class MainActivity : ComponentActivity() {
         initializeBERT()
         initializeTTS()
         voiceNotesManager = VoiceNotesManager(this)
+        calendarManager = CalendarManager()
         initializeSpotify()
 
     }
@@ -177,18 +177,56 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var isReconnecting = false
+    private var isInitialConnection = true
     private fun initializeSpotify() {
         // Start Spotify login
         spotifyManager.login(
             onConnected = {
                 isSpotifyConnected = true
+                isReconnecting = false
+                isInitialConnection = false
                 Log.d("SpotifyLogin", "Spotify connected!")
                 Toast.makeText(this, "Connected to Spotify!", Toast.LENGTH_SHORT).show()
             },
             onError = {
+                val wasConnected = isSpotifyConnected
                 isSpotifyConnected = false
-                Log.e("SpotifyLogin", "Error connecting to Spotify", it)
-                Toast.makeText(this, "Failed to connect to Spotify: ${it.message}", Toast.LENGTH_LONG).show()
+
+                // If this was a disconnection (not initial connection failure)
+                if (!isInitialConnection && wasConnected) {
+                    Log.w("Spotify", "Spotify disconnected, attempting auto-reconnect...")
+                    attemptSilentReconnect()
+                } else if (isInitialConnection) {
+                    // Only show toast for initial connection failure
+                    Log.e("SpotifyLogin", "Error connecting to Spotify", it)
+                    Toast.makeText(this, "Failed to connect to Spotify: ${it.message}", Toast.LENGTH_LONG).show()
+                    isInitialConnection = false
+                }
+
+                isReconnecting = false
+            }
+        )
+    }
+
+    private fun attemptSilentReconnect() {
+        if (isReconnecting) return
+
+        isReconnecting = true
+        Log.d("SpotifyReconnect", "Attempting silent reconnection...")
+
+        spotifyManager.login(
+            onConnected = {
+                isSpotifyConnected = true
+                isReconnecting = false
+                Log.d("SpotifyReconnect", "✅ Silently reconnected to Spotify")
+                // No toast - silent reconnection
+            },
+            onError = {
+                isSpotifyConnected = false
+                isReconnecting = false
+                Log.e("SpotifyReconnect", "❌ Silent reconnection failed", it)
+                // No toast - will show on next user action if needed
             }
         )
     }
@@ -228,29 +266,13 @@ class MainActivity : ComponentActivity() {
                 matches?.firstOrNull()?.let { recognizedText ->
                     Log.d(TAG, "Speech recognized: $recognizedText")
 
-                    // Check if user said a voice note command
-                    val note = voiceNotesManager.extractNoteFromSentence(recognizedText)
-                    if (note != null) {
-                        // Save note and provide TTS feedback
-                        voiceNotesManager.saveNoteToFile(note)
-                        Toast.makeText(this@MainActivity, "Note saved: $note", Toast.LENGTH_SHORT).show()
-                        ttsManager.speakWithEmotion(
-                            text = "Got it, I've saved your note.",
-                            emotion = SpeechEmotion.CALM,
-                            onComplete = {
-                                // Reset UI after speaking finishes
-                                updateUiState(
-                                    recordingState = RecordingState.Idle,
-                                    currentGif = "hi",
-                                    buttonText = "Start Listening"
-                                )
-                                isSpeaking = false
-                            }
-                        )
-                    } else {
+                    val isTrigger= containsTrigger(recognizedText)
+                    if(!isTrigger) {
                         // Not a note → process normally with BERT
                         onResult(recognizedText)
                     }
+
+
                 }
             }
 
@@ -370,11 +392,108 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    fun containsTrigger(command: String): Boolean {
+        val meetingTriggers = listOf(
+            "schedule meeting",
+            "set up meeting",
+            "arrange meeting",
+            "create meeting invite"
+        )
+
+        val notesTriggers = listOf(
+            "take notes",
+            "make a note",
+            "please make note",
+            "add to my todo",
+            "add to my to do"
+        )
+
+        val lower = command.lowercase().trim()
+
+        // --- Check Meeting Triggers ---
+        for (trigger in meetingTriggers) {
+            val prefix = if (lower.length >= trigger.length) lower.substring(0, trigger.length) else lower
+            val similarity = Utils.normalizedLevenshteinSimilarity(prefix, trigger)
+
+            if (similarity >= 0.75) {
+                Log.d("TriggerDetector", "✅ Meeting trigger detected: '$trigger' (score=$similarity)")
+                handleMeetingInvite(command)
+                return true
+            }
+        }
+
+        // --- Check Notes Triggers ---
+        for (trigger in notesTriggers) {
+            val prefix = if (lower.length >= trigger.length) lower.substring(0, trigger.length) else lower
+            val similarity = Utils.normalizedLevenshteinSimilarity(prefix, trigger)
+
+            if (similarity >= 0.75) {
+                Log.d("TriggerDetector", "✅ Notes trigger detected: '$trigger' (score=$similarity)")
+                handleVoiceNotes(command)
+                return true
+            }
+        }
+
+        Log.d("TriggerDetector", "❌ No valid trigger found.")
+        return false
+    }
+
+    private fun handleVoiceNotes(command: String)
+    {
+        // Check if user said a voice note command
+        val note = voiceNotesManager.extractNoteFromSentence(command)
+        if (note != null) {
+            // Save note and provide TTS feedback
+            voiceNotesManager.saveNoteToFile(note)
+            Toast.makeText(this@MainActivity, "Note saved: $note", Toast.LENGTH_SHORT).show()
+            ttsManager.speakWithEmotion(
+                text = "Got it, I've saved your note.",
+                emotion = SpeechEmotion.CALM,
+                onComplete = {
+                    // Reset UI after speaking finishes
+                    updateUiState(
+                        recordingState = RecordingState.Idle,
+                        currentGif = "hi",
+                        buttonText = "Start Listening"
+                    )
+                    isSpeaking = false
+                }
+            )
+        }
+    }
+    private fun handleMeetingInvite(command: String)
+    {
+
+                Log.d(TAG, "creating meeting invite")
+                calendarManager.createMeetingFromVoiceCommand(this, command)
+                ttsManager.speakWithEmotion(
+                    text = "Got it, Meeting is scheduled.",
+                    emotion = SpeechEmotion.CALM,
+                    onComplete = {
+                        // Reset UI after speaking finishes
+                        updateUiState(
+                            recordingState = RecordingState.Idle,
+                            currentGif = "hi",
+                            buttonText = "Start Listening"
+                        )
+                        isSpeaking = false
+                    }
+                )
+
+
+//            // Reminder commands
+//            else -> {
+//                Log.d(TAG, "creating reminder")
+//                calendarManager.createReminderFromVoiceCommand(this, command)
+//            }
+        }
+
     @SuppressLint("SuspiciousIndentation")
     private suspend fun handleCommand(command: BERTVoiceCommand) {
         Log.d(TAG, "confidence in handle command: ${command.confidence}")
         if (command.confidence<0.7)//
         {
+            Log.d(TAG, "confidence is less")
             command.intent = CarIntent.UNKNOWN
                 handleUnknownCommand(command)
             return
@@ -389,6 +508,7 @@ class MainActivity : ComponentActivity() {
                 CarIntent.CLIMATE_CONTROL -> handleClimateControl(command)
                 CarIntent.WINDOW_CONTROL -> handleWindowControl(command)
                 CarIntent.UNKNOWN -> handleUnknownCommand(command)
+                CarIntent.REMINDER -> handleReminderCommand(command)
             }
 
 
@@ -396,11 +516,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handlePlayMusic(command: BERTVoiceCommand) {
-        if (!isSpotifyConnected) {
-            Toast.makeText(this, "Spotify is not connected", Toast.LENGTH_SHORT).show()
+        // If disconnected, try reconnecting first
+        if (!isSpotifyConnected && !isReconnecting) {
+            Log.d(TAG, "Spotify not connected, attempting reconnect before play...")
+            attemptSilentReconnect()
+
+            // Wait briefly and retry
+            lifecycleScope.launch {
+                kotlinx.coroutines.delay(1500)
+                if (isSpotifyConnected) {
+                    executePlayMusic(command)
+                } else {
+                    Toast.makeText(this@MainActivity, "Spotify is not connected", Toast.LENGTH_SHORT).show()
+                }
+            }
             return
         }
 
+        executePlayMusic(command)
+    }
+
+    private fun executePlayMusic(command: BERTVoiceCommand) {
         val songName = command.entities["song_name"]
         val artistName = command.entities["artist_name"]
 
@@ -417,7 +553,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         } else {
-            // Generic play music - just resume
             spotifyManager.resume()
             Toast.makeText(this, "Resuming music", Toast.LENGTH_SHORT).show()
         }
@@ -518,9 +653,9 @@ class MainActivity : ComponentActivity() {
         Log.d(TAG, "Handling window control: action=$action, position=$position")
 
         val message = when (action) {
-            "open" -> "Opening ${position} window(s)"
-            "close" -> "Closing ${position} window(s)"
-            else -> "Adjusting ${position} window(s)"
+            "open" -> "Opening $position window(s)"
+            "close" -> "Closing $position window(s)"
+            else -> "Adjusting $position window(s)"
         }
 
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -528,6 +663,8 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun handleUnknownCommand(command: BERTVoiceCommand) {
         Log.d(TAG, "Handling unknown command: ${command.originalText}")
+        if(command.originalText=="")
+            return
 
         // UI feedback
         Toast.makeText(this, "Sending to cloud for clarification...", Toast.LENGTH_SHORT).show()
@@ -590,7 +727,11 @@ class MainActivity : ComponentActivity() {
             }
 //        }
     }
+    private fun handleReminderCommand(command: BERTVoiceCommand)
+    {
 
+        calendarManager.createReminderFromVoiceCommand(this, command.originalText)
+    }
 
     override fun onDestroy() {
         super.onDestroy()
